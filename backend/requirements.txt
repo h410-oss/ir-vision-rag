@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+pymupdf
+qdrant-client
+google-genai
+python-dotenv
+streamlit
