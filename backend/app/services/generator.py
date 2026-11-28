@@ -1,16 +1,18 @@
 import os
+import time
 from pathlib import Path
 from dotenv import load_dotenv
 from google import genai
+from google.genai.errors import ServerError
 from PIL import Image
 
 load_dotenv()
 
 
-def generate_answer(question: str, image_paths: list[str]) -> str:
+def generate_answer(question: str, image_paths: list[str], max_retries: int = 3) -> str:
     """
     検索でヒットした複数のスライド画像と質問をGeminiに渡し、
-    根拠ページを明示した回答を生成する。
+    根拠ページを明示した回答を生成する（503混雑時の自動リトライ付き）。
     """
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
@@ -34,19 +36,17 @@ def generate_answer(question: str, image_paths: list[str]) -> str:
     for path in image_paths:
         contents.append(Image.open(Path(path)))
 
-    response = client.models.generate_content(
-        model="gemini-3.8-flash",
-        contents=contents,
-    )
-    return response.text
-
-
-if __name__ == "__main__":
-    # 単体動作確認用：グラフや表があるページ番号を指定してテスト
-    test_images = ["data/pages/sample/page_003.png"]
-    test_question = "このスライドに書かれている主な数値やポイントを簡潔にまとめてください。"
-
-    print("Geminiに問い合わせ中...")
-    answer = generate_answer(test_question, test_images)
-    print("\n--- 回答 ---")
-    print(answer)
+    for attempt in range(max_retries):
+        try:
+            response = client.models.generate_content(
+                model="gemini-3.8-flash",
+                contents=contents,
+            )
+            return response.text
+        except ServerError as e:
+            if attempt < max_retries - 1:
+                wait_sec = 5 * (attempt + 1)
+                print(f"API混雑中 (503)。{wait_sec}秒待って再試行します... ({attempt + 1}/{max_retries})")
+                time.sleep(wait_sec)
+            else:
+                raise e
